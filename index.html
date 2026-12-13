@@ -132,6 +132,7 @@ nav .plus{width:46px;height:46px;min-width:0;border-radius:23px;background:var(-
       </div>
     </div>
     <div class="card"><label>Daily usability · v9</label><p class="cur">Quick expense/income/transfer buttons on Home, global transaction search, and receipt-only filtering in Activity. No database migration.</p></div>
+    <div class="card"><label>App version</label><p class="cur" id="appver"></p><button class="btn" id="chkupd">Check for update</button></div>
     <h2>Data protection</h2>
     <div class="card" id="healthpanel"><div class="cur">Checking local database…</div></div>
     <div class="card"><button class="btn" id="healthcheck">Check database and balances</button>
@@ -1023,11 +1024,11 @@ function accDetail(n){
   for(let i=0;i<12;i++){ms.unshift(y+"-"+String(mo).padStart(2,"0"));mo--;if(!mo){mo=12;y--}}
   const pts=ms.map(k=>({k,v:b.openingBalance+txs.filter(t=>day(t).slice(0,7)<=k).reduce((x,t)=>x+eff(t,n),0)})),cc=/credit/i.test(b.accountType)&&MODE==="local";
   open_(`<h3>${esc(n)}</h3><div class="big" style="font-size:30px">${money(b.currentBalance,b.currency)}</div>${line(pts,b.currency)}
-  <label>Reconcile: your real balance right now</label><input id="rc_a" type="number" inputmode="decimal"><button class="btn" id="rc_b">Reconcile</button>
+  ${/credit/i.test(b.accountType)?`<label>Reconcile: amount you owe on the card right now</label><input id="rc_a" type="text" inputmode="decimal" placeholder="e.g. 17844.92">`:`<label>Reconcile: your real balance right now</label><input id="rc_a" type="text" inputmode="numbers-and-punctuation" placeholder="Use - for a negative balance">`}<button class="btn" id="rc_b">Reconcile</button>
   ${/credit/i.test(b.accountType)?"":`<label>Alert me when the balance falls below</label><input id="lb_a" type="number" inputmode="decimal" placeholder="Leave blank to alert only below zero" value="${LB()[n]??""}"><button class="btn" id="lb_b" style="background:var(--bg);color:var(--ink);border:1px solid var(--line)">Save alert limit</button>`}
   ${cc?`<h2>Credit card</h2><label>Credit limit</label><input id="cc_l" type="number" inputmode="decimal" value="${a["Credit Limit"]||""}"><label>Statement day (1-28)</label><input id="cc_s" type="number" value="${a["Statement Day"]||""}"><label>Payment due day (1-28)</label><input id="cc_d" type="number" value="${a["Due Day"]||""}"><button class="btn" id="cc_b">Save card details</button>`:""}
   <h2>Recent</h2>${txRows(txs.slice(0,15))}`);
-  $("#rc_b").onclick=async()=>{const v=$("#rc_a").value;if(v==="")return;const actual=Number(v);if(!Number.isFinite(actual)){alert("Enter a valid balance.");return}const diff=actual-b.currentBalance;if(Math.abs(diff)<.0005){alert("Already matches.");return}
+  $("#rc_b").onclick=async()=>{const v=$("#rc_a").value;if(v==="")return;let actual=Number(String(v).replace(/,/g,"").replace(/[\u2212\u2013]/g,"-").trim());if(!Number.isFinite(actual)){alert("Enter a valid amount.");return}if(/credit/i.test(b.accountType)&&actual>0)actual=-actual;const diff=actual-b.currentBalance;if(Math.abs(diff)<.0005){alert("Already matches.");return}
     try{await post({action:"addTransaction",type:diff>0?"Income":"Expense",account:n,amount:Math.abs(diff),date:iso(new Date()),category:"Adjustment",description:"Balance reconciliation"});close_();await load()}catch(x){alert(x.message)}};
   if($("#lb_b"))$("#lb_b").onclick=()=>{const m=LB(),v=$("#lb_a").value;if(v==="")delete m[n];else m[n]=Number(v);localStorage.setItem("lowBal",JSON.stringify(m));close_();bell()};
   if(cc)$("#cc_b").onclick=async()=>{try{await post({action:"setAccountMeta",account:n,limit:$("#cc_l").value,stmt:$("#cc_s").value,due:$("#cc_d").value});close_();await load()}catch(x){alert(x.message)}};
@@ -1254,6 +1255,21 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+const APP_VERSION="2026.12.12-3";
+async function checkUpdate(manual){
+  const msg=$("#appver");
+  try{
+    const r=await fetch("./index.html?v="+Date.now(),{cache:"no-store"}),t=await r.text(),m=t.match(/const APP_VERSION="([^"]+)"/);
+    if(m&&m[1]!==APP_VERSION){
+      if(manual||!sessionStorage.getItem("updTried")){sessionStorage.setItem("updTried","1");if(msg)msg.textContent="Updating to "+m[1]+"…";
+        try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(_){}
+        try{const regs=await navigator.serviceWorker.getRegistrations();for(const g of regs)await g.unregister()}catch(_){}
+        location.replace(location.pathname+"?u="+Date.now());return}
+    }else{try{sessionStorage.removeItem("updTried")}catch(_){}if(manual&&msg)msg.textContent="Version "+APP_VERSION+" · you have the latest."}
+  }catch(e){if(manual&&msg)msg.textContent="Version "+APP_VERSION+" · could not check (offline?).";}
+}
+{const v=$("#appver");if(v)v.textContent="Version "+APP_VERSION;const c=$("#chkupd");if(c)c.onclick=()=>checkUpdate(true)}
+setTimeout(()=>checkUpdate(false),3000);
 uiMode();
 
 tab("home");DBL.init().then(async()=>{
