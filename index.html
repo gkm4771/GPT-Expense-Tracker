@@ -34,6 +34,7 @@ section{display:none}section.on{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px;margin:8px 0}
 .card>.acc:first-child,.card>.tx:first-child{padding-top:3px}.card>.acc:last-child,.card>.tx:last-child{padding-bottom:3px}
 .card.net{background:rgba(var(--accrgb),.09);border-color:transparent;padding:11px 13px;margin:0}
+.tap{cursor:pointer}.tap:active{opacity:.7}
 .netgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.netgrid:has(.net:only-child){grid-template-columns:1fr}
 .cur{font-size:12px;color:var(--mute);margin-bottom:1px}
 .big{font-size:28px;font-weight:750;letter-spacing:-.8px}.netgrid .big{font-size:21px}
@@ -307,6 +308,8 @@ function home(){
   const m=S.hm,ts=S.tx.filter(t=>!m||day(t).slice(0,7)===m),R=Number(localStorage.getItem("rate"))||0,cu=["OMR","INR"];
   const sm=(c,ty)=>ts.filter(t=>g(t,"Currency")===c&&g(t,"Type")===ty).reduce((s,t)=>s+Number(g(t,"Amount")),0);
   let h=(!S.accounts.length?'<div class="card msg">No accounts yet. Open the menu, then Accounts, and tap Add account.</div>':"")+(S.off?'<div class="msg err" style="padding:4px">Offline, showing saved data</div>':"")+`<div class="mrow"><input type="month" id="hm" value="${m}"><button class="ib" id="hall">All time</button></div>`;
+  const bt=c=>S.bal.filter(b=>String(b.currency).toUpperCase()===c).reduce((x,b)=>x+Number(b.currentBalance||0),0),bh=cu.filter(c=>S.bal.some(b=>String(b.currency).toUpperCase()===c)).map(c=>`<div class="card net tap" data-gotoacc="1"><div class="cur">Available · ${c}</div><div class="big">${money(bt(c),"")}</div><div class="mini">All accounts ›</div></div>`).join("");
+  if(bh)h+=`<div class="netgrid">${bh}</div>`;
   const net={};let ng="";
   cu.forEach(c=>{if(!S.tx.some(t=>g(t,"Currency")===c)&&!S.bal.some(b=>String(b.currency).toUpperCase()===c))return;
     const i=sm(c,"Income"),e=sm(c,"Expense"),v=sm(c,"Investment")-sm(c,"Redemption");net[c]=i-e-v;
@@ -319,6 +322,7 @@ function home(){
   $("#home").innerHTML=h;
   document.querySelectorAll("#home [data-v9quick]").forEach(b=>b.onclick=()=>v9Quick(b.dataset.v9quick));
   $("#v9homefind").onclick=v9Search;
+  document.querySelectorAll("#home [data-gotoacc]").forEach(b=>b.onclick=()=>tab("accounts"));
   $("#hm").onchange=e=>{S.hm=e.target.value;home();insights()};$("#hall").onclick=()=>{S.hm="";home();insights()};
 }
 function txRows(list){
@@ -975,12 +979,19 @@ function iouForm(x){
   <label>Person</label><input id="i_w" value="${esc(x.who)}"><label>Currency</label><select id="i_c"><option ${x.cur==="OMR"?"selected":""}>OMR</option><option ${x.cur==="INR"?"selected":""}>INR</option></select>
   <label>Amount</label><input id="i_a" type="number" inputmode="decimal" value="${x.amt}">
   <label>Split a bill: total and number of people, including you</label><div class="mrow"><input id="i_t" type="number" inputmode="decimal" placeholder="Total"><input id="i_n" type="number" inputmode="numeric" placeholder="People"></div>
+  <label id="i_al">${e?"Account used when you mark it settled":"Account (money moves in or out of it now)"}</label><select id="i_ac"></select>
   <label>Note</label><input id="i_o" value="${esc(x.note||"")}"><button class="btn" id="i_s">Save</button>${e?'<button class="btn" id="i_d" style="margin-top:8px;background:var(--in)">Mark as settled</button><button class="btn del" id="i_x">Delete</button>':""}`);
   document.querySelectorAll("#form [data-d]").forEach(b=>b.onclick=()=>{dir=b.dataset.d;document.querySelectorAll("#form [data-d]").forEach(z=>z.classList.toggle("on",z===b))});
   $("#i_t").oninput=$("#i_n").oninput=()=>{const t=Number($("#i_t").value),n=Number($("#i_n").value);if(t>0&&n>1)$("#i_a").value=(t/n).toFixed(2)};
-  const sv=()=>{localStorage.setItem("ious",JSON.stringify(S.ious));close_();render()};
-  $("#i_s").onclick=()=>{const o={id:e?x.id:gid("IOU"),who:$("#i_w").value.trim(),amt:Number($("#i_a").value),cur:$("#i_c").value,dir,note:$("#i_o").value.trim(),done:false};if(!o.who||!(o.amt>0))return;e?Object.assign(x,o):S.ious.push(o);sv()};
-  if(e){$("#i_d").onclick=()=>{x.done=true;sv()};$("#i_x").onclick=()=>{S.ious=S.ious.filter(z=>z!==x);sv()}}
+  const acOpts=()=>{const c=$("#i_c").value,sel=$("#i_ac").value||(e?x.acct||"":"");$("#i_ac").innerHTML='<option value="">Do not change any account</option>'+S.accounts.filter(a=>String(a.Currency).toUpperCase()===c).map(a=>`<option value="${esc(a["Account Name"])}" ${a["Account Name"]===sel?"selected":""}>${esc(a["Account Name"])}</option>`).join("")};
+  acOpts();$("#i_c").onchange=()=>{$("#i_ac").value="";acOpts()};
+  const sv=async()=>{localStorage.setItem("ious",JSON.stringify(S.ious));close_();await load()};
+  /* They owe me = I lent money, so it leaves my account. I owe them = I borrowed, so it comes in. Settling reverses it. */
+  const mv=async(o,settle)=>{if(!o.acct)return;const out=(o.dir==="owed")!==settle;
+    await post({action:"addTransaction",transactionId:gid("TXN"),type:out?"Expense":"Income",account:o.acct,amount:o.amt,date:iso(new Date()),category:"IOU",description:(settle?"IOU settled: ":"IOU: ")+(o.dir==="owed"?"lent to ":"borrowed from ")+o.who+(o.note?" ("+o.note+")":"")})};
+  $("#i_s").onclick=async()=>{const o={id:e?x.id:gid("IOU"),who:$("#i_w").value.trim(),amt:Number($("#i_a").value),cur:$("#i_c").value,dir,note:$("#i_o").value.trim(),done:false,acct:$("#i_ac").value};if(!o.who||!(o.amt>0))return;
+    try{if(!e)await mv(o,false);e?Object.assign(x,o):S.ious.push(o);await sv()}catch(err){alert("Could not save: "+err.message)}};
+  if(e){$("#i_d").onclick=async()=>{try{await mv({...x,acct:$("#i_ac").value||x.acct},true);x.acct=$("#i_ac").value||x.acct;x.done=true;await sv()}catch(err){alert("Could not settle: "+err.message)}};$("#i_x").onclick=()=>{S.ious=S.ious.filter(z=>z!==x);sv()}}
 }
 function loanList(){
   $("#loanlist").innerHTML=S.loans.length?S.loans.map(l=>{const s=loanState(l);return `<div class="acc row" data-l="${l.id}"><span>${esc(l.name)}<br><small>EMI ${money(s.emi,l.cur)} · ${s.left} left${l.acct?" · auto from "+esc(l.acct):""}</small></span><b>${money(s.bal,l.cur)}</b></div>`}).join(""):'<div class="msg">No loans</div>';
@@ -1255,7 +1266,7 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const APP_VERSION="2026.12.12-3";
+const APP_VERSION="2026.12.23-1";
 async function checkUpdate(manual){
   const msg=$("#appver");
   try{
