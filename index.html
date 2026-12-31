@@ -133,6 +133,7 @@ nav .plus{width:46px;height:46px;min-width:0;border-radius:23px;background:var(-
       </div>
     </div>
     <div class="card"><label>Daily usability · v9</label><p class="cur">Quick expense/income/transfer buttons on Home, global transaction search, and receipt-only filtering in Activity. No database migration.</p></div>
+    <div class="card"><label>Add from bank SMS</label><p class="cur">Paste a bank text to fill in a new transaction. The same thing happens automatically from the Shortcut link.</p><textarea id="smsin" rows="3" placeholder="Paste a bank SMS here"></textarea><input id="smsacc" placeholder="Account name, e.g. Bank Muscat"><button class="btn" id="smsgo">Fill new transaction from SMS</button></div>
     <div class="card"><label>App version</label><p class="cur" id="appver"></p><button class="btn" id="chkupd">Check for update</button></div>
     <h2>Data protection</h2>
     <div class="card" id="healthpanel"><div class="cur">Checking local database…</div></div>
@@ -1266,7 +1267,37 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const APP_VERSION="2026.12.23-1";
+const APP_VERSION="2026.12.31-1";
+/* ---- bank SMS to new transaction ---- */
+function smsParse(t){
+  t=String(t||"").replace(/\s+/g," ").trim();let m;
+  const o={type:"",amount:"",desc:"",date:""};
+  if(m=t.match(/(?:OMR|INR|RS\.?)\s*([\d,]+(?:\.\d+)?)/i))o.amount=m[1].replace(/,/g,"");
+  if(/credited|received|deposited/i.test(t))o.type="Income";
+  else if(/debited|used for|spent|withdrawn|purchase|paid/i.test(t))o.type="Expense";
+  if(o.type==="Expense"){
+    if(m=t.match(/\bat\s+(.+?)\s+on\s+\d/i))o.desc=m[1];
+    else if(m=t.match(/debited.*?\bfor\s+(.+?)[.\s]*$/i))o.desc=m[1];
+  }else if(o.type==="Income")o.desc="Credit";
+  if(m=t.match(/(\d{2})\/(\d{2})\/(\d{4})/))o.date=m[3]+"-"+m[2]+"-"+m[1];
+  o.desc=o.desc.replace(/\s+/g," ").trim();
+  return o;
+}
+function smsOpen(text,acct){
+  const o=smsParse(text);if(!S.accounts.length){alert("Add an account first.");return}
+  txForm();
+  if(o.type){const b=document.querySelector('[data-ty="'+o.type+'"]');if(b)b.click()}
+  if(o.amount&&$("#f_amt")){$("#f_amt").value=o.amount;$("#f_amt").oninput&&$("#f_amt").oninput()}
+  if(acct){const op=[...$("#f_acc").options].find(x=>x.text.replace(/ \([A-Z]{3}\)$/,"").toLowerCase()===String(acct).trim().toLowerCase());if(op){$("#f_acc").value=op.value;$("#f_acc").onchange&&$("#f_acc").onchange()}}
+  if(o.desc)$("#f_desc").value=o.desc;
+  if(o.date)$("#f_date").value=o.date;
+  if(!o.amount)$("#f_err").textContent="Could not read an amount from the message. Fill it in by hand.";
+  else $("#f_rem").value="From bank SMS";
+}
+function smsFromUrl(){
+  try{const p=new URLSearchParams(location.search),t=p.get("sms");if(!t)return;
+    history.replaceState(null,"",location.pathname);smsOpen(t,p.get("acct")||"")}catch(e){console.warn(e)}
+}
 async function checkUpdate(manual){
   const msg=$("#appver");
   try{
@@ -1275,16 +1306,18 @@ async function checkUpdate(manual){
       if(manual||!sessionStorage.getItem("updTried")){sessionStorage.setItem("updTried","1");if(msg)msg.textContent="Updating to "+m[1]+"…";
         try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(_){}
         try{const regs=await navigator.serviceWorker.getRegistrations();for(const g of regs)await g.unregister()}catch(_){}
-        location.replace(location.pathname+"?u="+Date.now());return}
+        location.replace(location.pathname+(location.search?location.search+"&":"?")+"u="+Date.now());return}
     }else{try{sessionStorage.removeItem("updTried")}catch(_){}if(manual&&msg)msg.textContent="Version "+APP_VERSION+" · you have the latest."}
   }catch(e){if(manual&&msg)msg.textContent="Version "+APP_VERSION+" · could not check (offline?).";}
 }
+$("#smsgo").onclick=()=>{const t=$("#smsin").value;if(!t.trim())return;smsOpen(t,$("#smsacc").value);$("#smsin").value=""};
 {const v=$("#appver");if(v)v.textContent="Version "+APP_VERSION;const c=$("#chkupd");if(c)c.onclick=()=>checkUpdate(true)}
 setTimeout(()=>checkUpdate(false),3000);
 uiMode();
 
 tab("home");DBL.init().then(async()=>{
   await load();
+  smsFromUrl();
   healthStatus().catch(()=>{});createSnapshot("daily").catch(e=>console.warn("Daily snapshot unavailable",e));
   if(DBL.error)alert("IndexedDB could not open. Your app is using its existing local backup storage. Export a backup before continuing.");
 }).catch(e=>alert("Could not initialize local database: "+e.message));
