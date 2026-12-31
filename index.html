@@ -1275,7 +1275,7 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const APP_VERSION="2026.12.31-6";
+const APP_VERSION="2026.12.31-7";
 /* ---- bank SMS to new transaction ---- */
 function smsParse(t){
   t=String(t||"").replace(/\s+/g," ").trim();let m;
@@ -1300,7 +1300,10 @@ function smsParse(t){
   return o;
 }
 function emailParse(from,subject,body){
-  const o=smsParse((subject||"")+". "+(body||""));
+  /* ignore sign-offs and legal footers: words like "received" or "credited" there are not part of the transaction */
+  let b=String(body||"");const cut=b.search(/\b(kind regards|best regards|warm regards|regards,|disclaimer|this e-?mail|this message is|confidential|do not reply|please do not)\b/i);if(cut>40)b=b.slice(0,cut);
+  const o=smsParse((subject||"")+". "+b);
+  if(/utili[sz]ed|debit card|has been debited|\bdebited\b/i.test(b)&&!/\bcredited (?:to|by|in)\b/i.test(b))o.type="Expense";
   o.from=String(from||"");return o;
 }
 function smsOpen(text,acct){
