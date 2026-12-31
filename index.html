@@ -135,7 +135,7 @@ nav .plus{width:46px;height:46px;min-width:0;border-radius:23px;background:var(-
     <div class="card"><label>Daily usability · v9</label><p class="cur">Quick expense/income/transfer buttons on Home, global transaction search, and receipt-only filtering in Activity. No database migration.</p></div>
     <div class="card"><label>Add from bank SMS</label><p class="cur">Paste a bank text to fill in a new transaction. The same thing happens automatically from the Shortcut link.</p><label>Link an SMS account number to an account</label><select id="smsmapacc"></select><input id="smsmapd" inputmode="numeric" maxlength="4" placeholder="Last 4 digits shown in the SMS, e.g. 0018"><button class="btn" id="smsmapsave">Link</button><div id="smsmaplist"></div>
     <label style="margin-top:10px">Test with a message</label><textarea id="smsin" rows="3" placeholder="Paste a bank SMS here"></textarea><input id="smsacc" placeholder="Account name (optional if linked above)"><button class="btn" id="smsgo">Fill new transaction from SMS</button></div>
-    <div class="card"><label>Bank emails</label><p class="cur">Reads your bank alert emails through a Google Apps Script in your own Gmail. Fill these in after setting up the script.</p><input id="emUrl" placeholder="Web app URL (ends with /exec)" autocapitalize="off" autocorrect="off"><input id="emKey" type="password" placeholder="Secret key" autocapitalize="off"><input id="emDays" inputmode="numeric" placeholder="Days to look back (default 7)"><button class="btn" id="emSave">Save email settings</button></div>
+    <div class="card"><label>Bank emails</label><p class="cur">Reads your bank alert emails through a Google Apps Script in your own Gmail. Fill these in after setting up the script.</p><input id="emUrl" placeholder="Web app URL (ends with /exec)" autocapitalize="off" autocorrect="off"><input id="emKey" type="password" placeholder="Secret key" autocapitalize="off"><input id="emDays" inputmode="numeric" placeholder="Days to look back (default 7)"><label>Check automatically when the app opens</label><select id="emAuto"><option value="1">Yes, show new bank emails</option><option value="0">No, only when I tap the button</option></select><button class="btn" id="emSave">Save email settings</button></div>
     <div class="card"><label>App version</label><p class="cur" id="appver"></p><button class="btn" id="chkupd">Check for update</button></div>
     <h2>Data protection</h2>
     <div class="card" id="healthpanel"><div class="cur">Checking local database…</div></div>
@@ -288,7 +288,7 @@ function donut(items){
   const tot=items.reduce((s,i)=>s+i.v,0);if(!tot)return '<div class="msg">No expenses in this period</div>';
   const R=48,C=2*Math.PI*R;let off=0;
   const arcs=items.map((i,k)=>{const len=i.v/tot*C,el=`<circle r="${R}" cx="60" cy="60" fill="none" stroke="${PAL[k%6]}" stroke-width="20" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 60 60)"/>`;off+=len;return el}).join("");
-  const leg=items.map((i,k)=>`<div class="row" style="font-size:14px"><span><i class="dot" style="background:${PAL[k%6]}"></i>${esc(i.n)}</span><b>${Math.round(i.v/tot*100)}%</b></div>`).join("");
+  const leg=items.map((i,k)=>`<div class="row tap" data-cat="${i.rest?"__rest":esc(i.n)}" style="font-size:14px;padding:3px 0"><span><i class="dot" style="background:${PAL[k%6]}"></i>${esc(i.n)}</span><b>${Math.round(i.v/tot*100)}%</b></div>`).join("");
   return `<div style="display:flex;gap:16px;align-items:center"><svg viewBox="0 0 120 120" width="120">${arcs}</svg><div style="flex:1">${leg}</div></div>`;
 }
 function bars(cu){
@@ -731,7 +731,7 @@ $("#rsf").onchange=async e=>{const f=e.target.files[0];if(!f)return;
 };
 const card=(t,b)=>`<h2>${t}</h2><div class="card">${b}</div>`;
 function hbars(items){if(!items.length)return '<div class="msg">No expenses</div>';const mx=items[0].v;
-  return items.map((i,k)=>`<div style="margin:10px 0"><div class="row" style="font-size:14px"><span>${esc(i.n)}</span><b>${money(i.v,"")}</b></div><div class="bar"><i style="width:${i.v/mx*100}%;background:${PAL[k%6]}"></i></div></div>`).join("")}
+  return items.map((i,k)=>`<div class="tap" data-cat="${esc(i.n)}" style="margin:10px 0"><div class="row" style="font-size:14px"><span>${esc(i.n)}</span><b>${money(i.v,"")}</b></div><div class="bar"><i style="width:${i.v/mx*100}%;background:${PAL[k%6]}"></i></div></div>`).join("")}
 function networth(cc){
   const op=S.bal.filter(b=>String(b.currency).toUpperCase()===cc).reduce((x,b)=>x+Number(b.openingBalance||0),0);
   let[y,mo]=(S.hm||new Date().toISOString().slice(0,7)).split("-").map(Number);const ms=[];
@@ -761,7 +761,7 @@ function insights(){
   const tot=l=>l.reduce((x,t)=>x+Number(g(t,"Amount")),0),inc=tot(ts.filter(t=>g(t,"Type")==="Income")),exp=tot(ex);
   const by={};ex.forEach(t=>{const k=g(t,"Category")||"Other";by[k]=(by[k]||0)+Number(g(t,"Amount"))});
   const cats=Object.entries(by).map(([n,v])=>({n,v})).sort((a,b)=>b.v-a.v),it=cats.slice(0,5);
-  if(cats.length>5)it.push({n:"Other",v:cats.slice(5).reduce((x,c)=>x+c.v,0)});
+  if(cats.length>5)it.push({n:"Other",rest:true,v:cats.slice(5).reduce((x,c)=>x+c.v,0)});
   const dim=m?new Date(+m.slice(0,4),+m.slice(5),0).getDate():30;
   const days=m?(m===cur?now.getDate():dim):Math.max(1,Math.round((now-new Date(ts.reduce((a,t)=>day(t)<a?day(t):a,"9999-12-31")+"T12:00:00"))/864e5)||1);
   const big=ex.reduce((a,t)=>!a||Number(g(t,"Amount"))>Number(g(a,"Amount"))?t:a,null),notes=[];
@@ -772,6 +772,10 @@ function insights(){
   h+=card("Summary",`<div class="tiles"><div>Saved<b>${inc?Math.round((inc-exp)/inc*100)+"%":"–"}</b></div><div>Avg per day<b>${money(exp/days,"")}</b></div><div>Spent<b>${money(exp,"")}</b></div><div>Biggest expense<b>${big?money(g(big,"Amount"),""):"–"}</b>${big?esc(g(big,"Description")||g(big,"Category")):""}</div></div>`+notes.map(n=>`<div class="note">${n}</div>`).join(""));
   h+=card("Where it goes",donut(it))+card("Top categories",hbars(cats.slice(0,6)))+card("Income vs spending, 6 months",bars(cc))+card("Net worth, 12 months",line(networth(cc),cc))+card("Spending by weekday",weekday(ex))+card("Daily spending",heat(ex,m))+card("Cash flow forecast, 90 days",forecastHtml(cc))+'<button class="btn" id="yr" style="margin-top:14px;background:var(--bg);color:var(--ink);border:1px solid var(--line)">Year in review</button>'+'<button class="btn" id="rep" style="margin-top:14px">Share report as image</button>';
   $("#insights").innerHTML=h;
+  document.querySelectorAll("#insights [data-cat]").forEach(el=>el.onclick=()=>{
+    const k=el.dataset.cat,top=cats.slice(0,5).map(c=>c.n),rest=k==="__rest",
+      l=ex.filter(t=>{const c=g(t,"Category")||"Other";return rest?!top.includes(c):c===k}).sort((a,b)=>day(b).localeCompare(day(a))),tt=l.reduce((x,t)=>x+Number(g(t,"Amount")),0);
+    open_(`<h3>${rest?"Other categories":esc(k)}</h3><p class="cur">${m||"All time"} · ${cc} · ${l.length} transaction${l.length===1?"":"s"} · ${money(tt,cc)}</p><div class="card">${txRows(l)}</div>`)});
   $("#rep").onclick=report;$("#yr").onclick=yearForm;$("#im").onchange=e=>{S.hm=e.target.value;home();insights()};$("#iall").onclick=()=>{S.hm="";home();insights()};
   document.querySelectorAll("#insights [data-cc]").forEach(b=>b.onclick=()=>{S.cc=b.dataset.cc;insights()});
 }
@@ -1271,7 +1275,7 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const APP_VERSION="2026.12.31-5";
+const APP_VERSION="2026.12.31-6";
 /* ---- bank SMS to new transaction ---- */
 function smsParse(t){
   t=String(t||"").replace(/\s+/g," ").trim();let m;
@@ -1329,21 +1333,23 @@ async function smsPaste(){
 /* ---- bank emails (read by a Google Apps Script in the user's own Gmail) ---- */
 const emDone=()=>new Set(JSON.parse(localStorage.getItem("emDone")||"[]"));
 const emMark=id=>{const d=[...emDone(),id].slice(-600);localStorage.setItem("emDone",JSON.stringify(d))};
-async function emailCheck(){
+async function emailCheck(quiet){
   const u=(localStorage.getItem("emUrl")||"").trim(),k=localStorage.getItem("emKey")||"";
-  if(!u||!k){alert("Set up Bank emails in Settings first.");tab("more");return}
-  const b=$("#emcheck"),old=b?b.textContent:"";if(b)b.textContent="Checking email…";
+  if(!u||!k){if(!quiet){alert("Set up Bank emails in Settings first.");tab("more")}return}
+  if(quiet&&($("#sheet").classList.contains("on")||$("#lock").style.display==="flex"))return;
+  const b=$("#emcheck"),old=b?b.textContent:"";if(b&&!quiet)b.textContent="Checking email…";
   try{
     const r=await fetch(u+(u.includes("?")?"&":"?")+"key="+encodeURIComponent(k)+"&days="+(localStorage.getItem("emDays")||7)),j=await r.json();
     if(j.error)throw new Error(j.error);
-    emReview(j.emails||[]);
-  }catch(e){alert("Could not check email: "+e.message)}
+    if(quiet&&($("#sheet").classList.contains("on")||$("#lock").style.display==="flex"))return;
+    emReview(j.emails||[],quiet);
+  }catch(e){if(!quiet)alert("Could not check email: "+e.message);else console.warn("Auto email check failed",e)}
   if(b)b.textContent=old;
 }
-function emReview(list){
+function emReview(list,quiet){
   const done=emDone(),items=[];let skipped=0;
   list.filter(m=>!done.has(m.id)).forEach(m=>{const p=emailParse(m.from,m.subject,m.body);if(!p.amount||!p.type){skipped++;return}items.push({m,p})});
-  if(!items.length){alert("No new bank transactions in your email."+(skipped?" ("+skipped+" other bank emails ignored.)":""));return}
+  if(!items.length){if(quiet)return;alert("No new bank transactions in your email."+(skipped?" ("+skipped+" other bank emails ignored.)":""));return}
   const mp=JSON.parse(localStorage.getItem("smsmap")||"{}");
   const row=(x,i)=>{const p=x.p,pre=mp[p.digits]||"",accs=S.accounts.filter(a=>!p.cur||String(a.Currency).toUpperCase()===p.cur);
     return `<div class="card" data-em="${i}"><div class="row"><b class="${p.type}">${p.cur} ${esc(p.amount)}</b><span class="cur">${esc(p.date||String(x.m.date||"").slice(0,10))}</span></div>
@@ -1363,6 +1369,14 @@ function emReview(list){
   $("#emAll").onclick=async()=>{let n=0;try{for(const c of [...document.querySelectorAll("#form [data-em]")]){if(c.querySelector(".emA").value){await add(c);n++}}}catch(e){$("#emErr").textContent=e.message}
     if(!n&&!$("#emErr").textContent)$("#emErr").textContent="Choose an account on each item first.";await fin()};
 }
+let emLast=0;
+function emAuto(){
+  if(localStorage.getItem("emAuto")==="0"||!localStorage.getItem("emUrl")||!localStorage.getItem("emKey"))return;
+  if(Date.now()-emLast<3e5)return;
+  if($("#lock").style.display==="flex"){setTimeout(emAuto,4000);return}
+  emLast=Date.now();emailCheck(true);
+}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")setTimeout(emAuto,1500)});
 function smsFromUrl(){
   try{const p=new URLSearchParams(location.search),t=p.get("sms");if(!t)return;
     history.replaceState(null,"",location.pathname);const o=smsParse(t);if(!o.type||!o.amount)return;smsOpen(t,p.get("acct")||"")}catch(e){console.warn(e)}
@@ -1380,8 +1394,8 @@ async function checkUpdate(manual){
   }catch(e){if(manual&&msg)msg.textContent="Version "+APP_VERSION+" · could not check (offline?).";}
 }
 $("#smsmapsave").onclick=()=>{const d=$("#smsmapd").value.replace(/\D/g,"").slice(-4),a=$("#smsmapacc").value;if(d.length<3||!a){alert("Enter the last 4 digits and pick an account.");return}const m=JSON.parse(localStorage.getItem("smsmap")||"{}");m[d]=a;localStorage.setItem("smsmap",JSON.stringify(m));$("#smsmapd").value="";smsMapRender()};
-{$("#emUrl").value=localStorage.getItem("emUrl")||"";$("#emKey").value=localStorage.getItem("emKey")||"";$("#emDays").value=localStorage.getItem("emDays")||""}
-$("#emSave").onclick=()=>{localStorage.setItem("emUrl",$("#emUrl").value.trim());localStorage.setItem("emKey",$("#emKey").value.trim());localStorage.setItem("emDays",String(Math.min(30,Math.max(1,Number($("#emDays").value)||7))));alert("Saved.")};
+{$("#emUrl").value=localStorage.getItem("emUrl")||"";$("#emKey").value=localStorage.getItem("emKey")||"";$("#emDays").value=localStorage.getItem("emDays")||"";$("#emAuto").value=localStorage.getItem("emAuto")==="0"?"0":"1"}
+$("#emSave").onclick=()=>{localStorage.setItem("emUrl",$("#emUrl").value.trim());localStorage.setItem("emKey",$("#emKey").value.trim());localStorage.setItem("emAuto",$("#emAuto").value);localStorage.setItem("emDays",String(Math.min(30,Math.max(1,Number($("#emDays").value)||7))));alert("Saved.")};
 $("#smsgo").onclick=()=>{const t=$("#smsin").value;if(!t.trim())return;smsOpen(t,$("#smsacc").value);$("#smsin").value=""};
 {const v=$("#appver");if(v)v.textContent="Version "+APP_VERSION;const c=$("#chkupd");if(c)c.onclick=()=>checkUpdate(true)}
 setTimeout(()=>checkUpdate(false),3000);
@@ -1390,6 +1404,7 @@ uiMode();
 tab("home");DBL.init().then(async()=>{
   await load();
   smsFromUrl();
+  setTimeout(emAuto,2500);
   healthStatus().catch(()=>{});createSnapshot("daily").catch(e=>console.warn("Daily snapshot unavailable",e));
   if(DBL.error)alert("IndexedDB could not open. Your app is using its existing local backup storage. Export a backup before continuing.");
 }).catch(e=>alert("Could not initialize local database: "+e.message));
