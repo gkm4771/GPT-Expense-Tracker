@@ -133,7 +133,8 @@ nav .plus{width:46px;height:46px;min-width:0;border-radius:23px;background:var(-
       </div>
     </div>
     <div class="card"><label>Daily usability · v9</label><p class="cur">Quick expense/income/transfer buttons on Home, global transaction search, and receipt-only filtering in Activity. No database migration.</p></div>
-    <div class="card"><label>Add from bank SMS</label><p class="cur">Paste a bank text to fill in a new transaction. The same thing happens automatically from the Shortcut link.</p><textarea id="smsin" rows="3" placeholder="Paste a bank SMS here"></textarea><input id="smsacc" placeholder="Account name, e.g. Bank Muscat"><button class="btn" id="smsgo">Fill new transaction from SMS</button></div>
+    <div class="card"><label>Add from bank SMS</label><p class="cur">Paste a bank text to fill in a new transaction. The same thing happens automatically from the Shortcut link.</p><label>Link an SMS account number to an account</label><select id="smsmapacc"></select><input id="smsmapd" inputmode="numeric" maxlength="4" placeholder="Last 4 digits shown in the SMS, e.g. 0018"><button class="btn" id="smsmapsave">Link</button><div id="smsmaplist"></div>
+    <label style="margin-top:10px">Test with a message</label><textarea id="smsin" rows="3" placeholder="Paste a bank SMS here"></textarea><input id="smsacc" placeholder="Account name (optional if linked above)"><button class="btn" id="smsgo">Fill new transaction from SMS</button></div>
     <div class="card"><label>App version</label><p class="cur" id="appver"></p><button class="btn" id="chkupd">Check for update</button></div>
     <h2>Data protection</h2>
     <div class="card" id="healthpanel"><div class="cur">Checking local database…</div></div>
@@ -278,7 +279,7 @@ async function load(){
 }
 
 /* ---------- render ---------- */
-function render(){home();insights();activity();budgets();recur();goalList();iouList();loanList();assetList();trashList();acctRender();alRender();ccList();bell()}
+function render(){smsMapRender();home();insights();activity();budgets();recur();goalList();iouList();loanList();assetList();trashList();acctRender();alRender();ccList();bell()}
 const PAL=["#4cc49a","#ee7a66","#7f9fe0","#e5b95c","#b08be0","#8c9590"];
 const spent=(m,cat,cu)=>S.tx.filter(t=>g(t,"Type")==="Expense"&&day(t).slice(0,7)===m&&g(t,"Category")===cat&&g(t,"Currency")===cu).reduce((s,t)=>s+Number(g(t,"Amount")),0);
 const sumM=(m,cu,ty)=>S.tx.filter(t=>day(t).slice(0,7)===m&&g(t,"Currency")===cu&&g(t,"Type")===ty).reduce((s,t)=>s+Number(g(t,"Amount")),0);
@@ -1267,11 +1268,11 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const APP_VERSION="2026.12.31-1";
+const APP_VERSION="2026.12.31-2";
 /* ---- bank SMS to new transaction ---- */
 function smsParse(t){
   t=String(t||"").replace(/\s+/g," ").trim();let m;
-  const o={type:"",amount:"",desc:"",date:""};
+  const o={type:"",amount:"",desc:"",date:"",digits:""};
   if(m=t.match(/(?:OMR|INR|RS\.?)\s*([\d,]+(?:\.\d+)?)/i))o.amount=m[1].replace(/,/g,"");
   if(/credited|received|deposited/i.test(t))o.type="Income";
   else if(/debited|used for|spent|withdrawn|purchase|paid/i.test(t))o.type="Expense";
@@ -1280,6 +1281,7 @@ function smsParse(t){
     else if(m=t.match(/debited.*?\bfor\s+(.+?)[.\s]*$/i))o.desc=m[1];
   }else if(o.type==="Income")o.desc="Credit";
   if(m=t.match(/(\d{2})\/(\d{2})\/(\d{4})/))o.date=m[3]+"-"+m[2]+"-"+m[1];
+  if(m=t.match(/\d{0,4}[X*]{2,}(\d{3,4})\b/i))o.digits=m[1].slice(-4);
   o.desc=o.desc.replace(/\s+/g," ").trim();
   return o;
 }
@@ -1288,11 +1290,18 @@ function smsOpen(text,acct){
   txForm();
   if(o.type){const b=document.querySelector('[data-ty="'+o.type+'"]');if(b)b.click()}
   if(o.amount&&$("#f_amt")){$("#f_amt").value=o.amount;$("#f_amt").oninput&&$("#f_amt").oninput()}
+  const mp=JSON.parse(localStorage.getItem("smsmap")||"{}");if(o.digits&&mp[o.digits])acct=mp[o.digits];
   if(acct){const op=[...$("#f_acc").options].find(x=>x.text.replace(/ \([A-Z]{3}\)$/,"").toLowerCase()===String(acct).trim().toLowerCase());if(op){$("#f_acc").value=op.value;$("#f_acc").onchange&&$("#f_acc").onchange()}}
   if(o.desc)$("#f_desc").value=o.desc;
   if(o.date)$("#f_date").value=o.date;
   if(!o.amount)$("#f_err").textContent="Could not read an amount from the message. Fill it in by hand.";
   else $("#f_rem").value="From bank SMS";
+}
+function smsMapRender(){
+  const sel=$("#smsmapacc");if(!sel)return;const mp=JSON.parse(localStorage.getItem("smsmap")||"{}"),cur=sel.value;
+  sel.innerHTML=S.accounts.map(a=>`<option>${esc(a["Account Name"])}</option>`).join("");if(cur)sel.value=cur;
+  const k=Object.keys(mp);$("#smsmaplist").innerHTML=k.length?k.map(d=>`<div class="acc row"><span>…${esc(d)} → ${esc(mp[d])}</span><button class="ib" data-smsdel="${esc(d)}">Remove</button></div>`).join(""):'<div class="cur">No account numbers linked yet.</div>';
+  document.querySelectorAll("[data-smsdel]").forEach(b=>b.onclick=()=>{const m=JSON.parse(localStorage.getItem("smsmap")||"{}");delete m[b.dataset.smsdel];localStorage.setItem("smsmap",JSON.stringify(m));smsMapRender()});
 }
 function smsFromUrl(){
   try{const p=new URLSearchParams(location.search),t=p.get("sms");if(!t)return;
@@ -1310,6 +1319,7 @@ async function checkUpdate(manual){
     }else{try{sessionStorage.removeItem("updTried")}catch(_){}if(manual&&msg)msg.textContent="Version "+APP_VERSION+" · you have the latest."}
   }catch(e){if(manual&&msg)msg.textContent="Version "+APP_VERSION+" · could not check (offline?).";}
 }
+$("#smsmapsave").onclick=()=>{const d=$("#smsmapd").value.replace(/\D/g,"").slice(-4),a=$("#smsmapacc").value;if(d.length<3||!a){alert("Enter the last 4 digits and pick an account.");return}const m=JSON.parse(localStorage.getItem("smsmap")||"{}");m[d]=a;localStorage.setItem("smsmap",JSON.stringify(m));$("#smsmapd").value="";smsMapRender()};
 $("#smsgo").onclick=()=>{const t=$("#smsin").value;if(!t.trim())return;smsOpen(t,$("#smsacc").value);$("#smsin").value=""};
 {const v=$("#appver");if(v)v.textContent="Version "+APP_VERSION;const c=$("#chkupd");if(c)c.onclick=()=>checkUpdate(true)}
 setTimeout(()=>checkUpdate(false),3000);
