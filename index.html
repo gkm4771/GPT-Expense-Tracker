@@ -1276,7 +1276,7 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const APP_VERSION="2027.01.01-1";
+const APP_VERSION="2027.01.01-2";
 /* ---- bank SMS to new transaction ---- */
 function shortDesc(d){
   d=String(d||"").trim().replace(/^\d{3,}[-\s]+/,"").replace(/^(pyu|payu|rzp|pos)[*\s]+/i,"");if(!d)return d;
@@ -1289,6 +1289,32 @@ function shortDesc(d){
   if(!k.length)k=w.filter(x=>!/^\d+$/.test(x));
   k=k.slice(0,3);if(!k.length)return d.split(/\s+/).slice(0,3).join(" ");
   return mixed?k.join(" "):k.map(x=>x.charAt(0).toUpperCase()+x.slice(1).toLowerCase()).join(" ");
+}
+/* ---- category guessing: learn from past transactions, then fall back to keyword rules ---- */
+const CAT_RULES=[
+  ["groc",/nesto|lulu|spar\b|carrefour|hypermarket|supermarket|grocer|veggie|vegetable|fruit|milk|bigbasket|dmart|reliance fresh|sultan center|al fair|mart\b/i],
+  ["food",/talabat|restaurant|cafe|coffee|tea time|tea\b|pizza|burger|kfc|mcdonald|hardee|subway|swiggy|zomato|bakery|juice|shawarma|biryani|dining|kitchen|food/i],
+  ["fuel",/petrol|fuel|oman oil|shell|al maha|gas station|\bbp\b|adnoc/i],
+  ["bill",/omantel|ooredoo|vodafone|awasr|jio|airtel|gsm|mobile|recharge|nama|electric|water bill|internet|broadband|wifi|\bdu\b|etisalat|bill/i],
+  ["trans",/taxi|otaxi|uber|careem|ola\b|mwasalat|bus\b|metro|parking|toll|salik|flight|airline|oman air|irctc|railway/i],
+  ["health",/pharmacy|hospital|clinic|medical|doctor|dental|apollo|lab\b|health/i],
+  ["shop",/amazon|noon|flipkart|myntra|ajio|max fashion|centrepoint|h&m|zara|clothing|shoes|mall|store|shop/i],
+  ["fun",/netflix|spotify|cinema|vox|movie|prime video|hotstar|game|playstation|steam|youtube/i],
+  ["edu",/school|tuition|course|udemy|college|university|fees/i],
+  ["rent",/rent|landlord|lease/i]
+];
+const CAT_NAME={groc:/groce|supermarket/i,food:/food|dining|restaurant|eating/i,fuel:/fuel|petrol/i,bill:/bill|utilit|telecom|mobile|recharge|phone/i,trans:/transport|travel|taxi|commut|car\b|vehicle/i,health:/health|medic|pharm/i,shop:/shop|cloth|fashion|retail/i,fun:/entertain|fun|leisure|subscri|movie/i,edu:/educ|school|tuition|learn/i,rent:/rent|housing|home/i};
+function guessCat(desc,raw,type){
+  const ty=type||"Expense",cats=S.cats.filter(c=>String(g(c,"Type")||"Expense")===ty),names=[...new Set(cats.map(c=>g(c,"Category")))];
+  if(!names.length)return{cat:"",sub:""};
+  const d=String(desc||"").toLowerCase().trim(),w1=d.split(/\s+/)[0]||"";
+  /* 1) what you categorised before for the same merchant */
+  if(d){const hit=S.tx.find(t=>g(t,"Category")&&g(t,"Type")===ty&&g(t,"Description")&&(String(g(t,"Description")).toLowerCase().trim()===d||(w1.length>=4&&String(g(t,"Description")).toLowerCase().trim().split(/\s+/)[0]===w1)));
+    if(hit&&names.includes(g(hit,"Category")))return{cat:g(hit,"Category"),sub:g(hit,"Subcategory")||""}}
+  /* 2) keyword rules, mapped onto the category names you actually have */
+  if(ty==="Expense"){const txt=(desc+" "+(raw||"")).toLowerCase();
+    for(const[k,re]of CAT_RULES){if(re.test(txt)){const n=names.find(x=>CAT_NAME[k].test(x));if(n)return{cat:n,sub:""}}}}
+  return{cat:"",sub:""};
 }
 function smsParse(t){
   t=String(t||"").replace(/\s+/g," ").trim();let m;
@@ -1328,6 +1354,7 @@ function smsOpen(text,acct){
   const mp=JSON.parse(localStorage.getItem("smsmap")||"{}");if(o.digits&&mp[o.digits])acct=mp[o.digits];
   if(acct){const op=[...$("#f_acc").options].find(x=>x.text.replace(/ \([A-Z]{3}\)$/,"").toLowerCase()===String(acct).trim().toLowerCase());if(op){$("#f_acc").value=op.value;$("#f_acc").onchange&&$("#f_acc").onchange()}}
   if(o.desc)$("#f_desc").value=o.desc;
+  {const gc=guessCat(o.desc,o.raw,o.type||"Expense");if(gc.cat&&$("#f_cat")){$("#f_cat").value=gc.cat;$("#f_cat").onchange&&$("#f_cat").onchange();if(gc.sub&&$("#f_sub"))$("#f_sub").value=gc.sub}}
   if(o.date)$("#f_date").value=o.date;
   if(!o.amount)$("#f_err").textContent="Could not read an amount from the message. Fill it in by hand.";
   else $("#f_rem").value="From bank SMS"+(o.raw&&o.raw!==o.desc?" · "+o.raw:"");
@@ -1378,14 +1405,21 @@ function emReview(list,quiet){
     <small class="cur">${esc(String(x.m.from).replace(/<.*/,""))}${p.digits?" · …"+esc(p.digits):""}</small>
     <select class="emT"><option ${p.type==="Expense"?"selected":""}>Expense</option><option ${p.type==="Income"?"selected":""}>Income</option></select>
     <select class="emA"><option value="">Choose account</option>${accs.map(a=>`<option value="${esc(a["Account Name"])}" ${a["Account Name"]===pre?"selected":""}>${esc(a["Account Name"])}</option>`).join("")}</select>
+    <select class="emC"></select>
     <input class="emD" value="${esc(p.desc)}" placeholder="Description">
     <div class="mrow"><button class="btn emAdd">Add</button><button class="btn emSkip">Skip</button></div></div>`};
   open_(`<h3>Bank emails</h3><p class="cur">Check each one, then tap Add. ${skipped?skipped+" non-transaction emails ignored. ":""}</p>${items.map(row).join("")}<button class="btn" id="emAll">Add all with an account chosen</button><p class="err" id="emErr"></p>`);
   const add=async c=>{const i=+c.dataset.em,x=items[i],acct=c.querySelector(".emA").value;if(!acct)throw new Error("Choose an account for the "+x.p.cur+" "+x.p.amount+" item.");
-    await post({action:"addTransaction",transactionId:gid("TXN"),type:c.querySelector(".emT").value,account:acct,amount:Number(x.p.amount),date:x.p.date||String(x.m.date||"").slice(0,10)||iso(new Date()),description:c.querySelector(".emD").value.trim(),remarks:"From bank email"+(x.p.raw&&x.p.raw!==c.querySelector(".emD").value.trim()?" · "+x.p.raw:""),category:""});
+    const cat=c.querySelector(".emC").value;
+    await post({action:"addTransaction",transactionId:gid("TXN"),type:c.querySelector(".emT").value,account:acct,amount:Number(x.p.amount),date:x.p.date||String(x.m.date||"").slice(0,10)||iso(new Date()),description:c.querySelector(".emD").value.trim(),remarks:"From bank email"+(x.p.raw&&x.p.raw!==c.querySelector(".emD").value.trim()?" · "+x.p.raw:""),category:cat,subcategory:cat&&cat===c.dataset.gc?c.dataset.gs:""});
     emMark(x.m.id);c.remove()};
   const fin=async()=>{if(!document.querySelector("#form [data-em]")){close_()}await load()};
   document.querySelectorAll("#form [data-em]").forEach(c=>{
+    const x=items[+c.dataset.em],fillCat=()=>{const ty=c.querySelector(".emT").value,g2=guessCat(c.querySelector(".emD").value,x.p.raw,ty),
+      opts=[...new Set(S.cats.filter(z=>String(g(z,"Type")||"Expense")===ty).map(z=>g(z,"Category")))];
+      c.dataset.gc=g2.cat;c.dataset.gs=g2.sub;
+      c.querySelector(".emC").innerHTML='<option value="">No category</option>'+opts.map(o=>`<option ${o===g2.cat?"selected":""}>${esc(o)}</option>`).join("")};
+    fillCat();c.querySelector(".emT").onchange=fillCat;
     c.querySelector(".emAdd").onclick=async()=>{try{await add(c);await fin()}catch(e){$("#emErr").textContent=e.message}};
     c.querySelector(".emSkip").onclick=async()=>{emMark(items[+c.dataset.em].m.id);c.remove();await fin()}});
   $("#emAll").onclick=async()=>{let n=0;try{for(const c of [...document.querySelectorAll("#form [data-em]")]){if(c.querySelector(".emA").value){await add(c);n++}}}catch(e){$("#emErr").textContent=e.message}
