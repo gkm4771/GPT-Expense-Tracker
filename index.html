@@ -34,6 +34,7 @@ section{display:none}section.on{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px;margin:8px 0}
 .card>.acc:first-child,.card>.tx:first-child{padding-top:3px}.card>.acc:last-child,.card>.tx:last-child{padding-bottom:3px}
 .card.net{background:rgba(var(--accrgb),.09);border-color:transparent;padding:11px 13px;margin:0}
+@keyframes sp{to{transform:rotate(360deg)}}.spin{display:inline-block;width:15px;height:15px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-3px;margin-right:9px}
 .tap{cursor:pointer}.tap:active{opacity:.7}
 .netgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.netgrid:has(.net:only-child){grid-template-columns:1fr}
 .cur{font-size:12px;color:var(--mute);margin-bottom:1px}
@@ -1275,8 +1276,20 @@ document.addEventListener("touchend",async e=>{const el=e.target.closest("#txlis
   if(dx<-90&&dy<30&&confirm("Delete this transaction?")){try{await post({action:"deleteTransaction",transactionId:el.dataset.id});await load()}catch(x){alert(x.message)}}});
 window.addEventListener("online",load);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-const APP_VERSION="2026.12.31-7";
+const APP_VERSION="2027.01.01-1";
 /* ---- bank SMS to new transaction ---- */
+function shortDesc(d){
+  d=String(d||"").trim().replace(/^\d{3,}[-\s]+/,"").replace(/^(pyu|payu|rzp|pos)[*\s]+/i,"");if(!d)return d;
+  const mixed=/[a-z]/.test(d)&&/[A-Z]/.test(d);
+  let w=d.replace(/[*_#|\\\/]+/g," ").replace(/\(.*$/,"").split(/\s+/).filter(Boolean);
+  /* cut at a place name: "TEA TIME AL GHUBRA" -> "TEA TIME" */
+  const al=w.findIndex((x,i)=>i>=1&&/^al$/i.test(x));if(al>0)w=w.slice(0,al);
+  const NOISE=/^(llc|l\.l\.c\.?|ltd|limited|pvt|private|inc|co|company|est|trading|br|branch|pos|upi|imps|neft|oman|muscat|mct|dubai|india|in|ref|no|the)$/i;
+  let k=w.filter(x=>!/\d/.test(x)&&!NOISE.test(x)&&!/^[A-Za-z]$/.test(x));
+  if(!k.length)k=w.filter(x=>!/^\d+$/.test(x));
+  k=k.slice(0,3);if(!k.length)return d.split(/\s+/).slice(0,3).join(" ");
+  return mixed?k.join(" "):k.map(x=>x.charAt(0).toUpperCase()+x.slice(1).toLowerCase()).join(" ");
+}
 function smsParse(t){
   t=String(t||"").replace(/\s+/g," ").trim();let m;
   const o={type:"",amount:"",desc:"",date:"",digits:"",cur:""};
@@ -1297,6 +1310,7 @@ function smsParse(t){
   /* tidy descriptions such as "account XXXXXXX0164/ZERODHA BR" or "383714-TALABAT" */
   if(m=t.match(/description\s*:\s*(.+?)\s+(?:amount|date|transaction)\b/i))o.desc=m[1];
   o.desc=o.desc.replace(/^account\s+[X*\d]*\//i,"").replace(/^\w*[X*]{2,}\d*\//i,"").replace(/^\d{4,}-/,"").replace(/\s+/g," ").trim();
+  o.raw=o.desc;o.desc=shortDesc(o.desc);
   return o;
 }
 function emailParse(from,subject,body){
@@ -1316,7 +1330,7 @@ function smsOpen(text,acct){
   if(o.desc)$("#f_desc").value=o.desc;
   if(o.date)$("#f_date").value=o.date;
   if(!o.amount)$("#f_err").textContent="Could not read an amount from the message. Fill it in by hand.";
-  else $("#f_rem").value="From bank SMS";
+  else $("#f_rem").value="From bank SMS"+(o.raw&&o.raw!==o.desc?" · "+o.raw:"");
 }
 function smsMapRender(){
   const sel=$("#smsmapacc");if(!sel)return;const mp=JSON.parse(localStorage.getItem("smsmap")||"{}"),cur=sel.value;
@@ -1340,14 +1354,19 @@ async function emailCheck(quiet){
   const u=(localStorage.getItem("emUrl")||"").trim(),k=localStorage.getItem("emKey")||"";
   if(!u||!k){if(!quiet){alert("Set up Bank emails in Settings first.");tab("more")}return}
   if(quiet&&($("#sheet").classList.contains("on")||$("#lock").style.display==="flex"))return;
-  const b=$("#emcheck"),old=b?b.textContent:"";if(b&&!quiet)b.textContent="Checking email…";
+  const b=$("#emcheck"),old=b?b.innerHTML:"",t0=Date.now();
+  if(b){b.innerHTML='<i class="spin"></i>Checking email…';b.disabled=true}
+  const restore=async()=>{const w=900-(Date.now()-t0);if(w>0)await new Promise(r=>setTimeout(r,w));const c=$("#emcheck");if(c){c.innerHTML=old;c.disabled=false}};
+  let list=null,err=null;
   try{
     const r=await fetch(u+(u.includes("?")?"&":"?")+"key="+encodeURIComponent(k)+"&days="+(localStorage.getItem("emDays")||7)),j=await r.json();
-    if(j.error)throw new Error(j.error);
-    if(quiet&&($("#sheet").classList.contains("on")||$("#lock").style.display==="flex"))return;
-    emReview(j.emails||[],quiet);
-  }catch(e){if(!quiet)alert("Could not check email: "+e.message);else console.warn("Auto email check failed",e)}
-  if(b)b.textContent=old;
+    if(j.error)throw new Error(j.error);list=j.emails||[];
+  }catch(e){err=e}
+  if(err&&b&&$("#emcheck")){$("#emcheck").innerHTML="⚠️ Could not reach email";await new Promise(r=>setTimeout(r,1500))}
+  await restore();
+  if(err){if(!quiet)alert("Could not check email: "+err.message);else console.warn("Auto email check failed",err);return}
+  if(quiet&&($("#sheet").classList.contains("on")||$("#lock").style.display==="flex"))return;
+  emReview(list,quiet);
 }
 function emReview(list,quiet){
   const done=emDone(),items=[];let skipped=0;
@@ -1363,7 +1382,7 @@ function emReview(list,quiet){
     <div class="mrow"><button class="btn emAdd">Add</button><button class="btn emSkip">Skip</button></div></div>`};
   open_(`<h3>Bank emails</h3><p class="cur">Check each one, then tap Add. ${skipped?skipped+" non-transaction emails ignored. ":""}</p>${items.map(row).join("")}<button class="btn" id="emAll">Add all with an account chosen</button><p class="err" id="emErr"></p>`);
   const add=async c=>{const i=+c.dataset.em,x=items[i],acct=c.querySelector(".emA").value;if(!acct)throw new Error("Choose an account for the "+x.p.cur+" "+x.p.amount+" item.");
-    await post({action:"addTransaction",transactionId:gid("TXN"),type:c.querySelector(".emT").value,account:acct,amount:Number(x.p.amount),date:x.p.date||String(x.m.date||"").slice(0,10)||iso(new Date()),description:c.querySelector(".emD").value.trim(),remarks:"From bank email",category:""});
+    await post({action:"addTransaction",transactionId:gid("TXN"),type:c.querySelector(".emT").value,account:acct,amount:Number(x.p.amount),date:x.p.date||String(x.m.date||"").slice(0,10)||iso(new Date()),description:c.querySelector(".emD").value.trim(),remarks:"From bank email"+(x.p.raw&&x.p.raw!==c.querySelector(".emD").value.trim()?" · "+x.p.raw:""),category:""});
     emMark(x.m.id);c.remove()};
   const fin=async()=>{if(!document.querySelector("#form [data-em]")){close_()}await load()};
   document.querySelectorAll("#form [data-em]").forEach(c=>{
